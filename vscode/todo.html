@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>待办事项</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.23.9/babel.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap');
+  * { font-family: 'Noto Sans SC', sans-serif; }
+  body {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+  }
+  .todo-checkbox { accent-color: #7c3aed; width: 1.3rem; height: 1.3rem; cursor: pointer; }
+  .ripple:active { transform: scale(0.95); }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .slide-in { animation: slideIn 0.3s ease-out; }
+  /* 时间输入框样式 */
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    filter: invert(0.5);
+  }
+</style>
+</head>
+<body class="flex items-center justify-center p-4">
+
+  <div id="root" class="w-full max-w-lg"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    // ============== localStorage ==============
+    function loadTodos() {
+      try { const raw = localStorage.getItem('todo-app-data'); if (raw) return JSON.parse(raw); } catch(e) {}
+      return [];
+    }
+    function saveTodos(todos) {
+      localStorage.setItem('todo-app-data', JSON.stringify(todos));
+    }
+
+    // ============== 格式化时间段显示 ==============
+    function formatTimeRange(start, end) {
+      if (!start && !end) return null;
+      if (start && end) return `${start} — ${end}`;
+      if (start) return `${start} 开始`;
+      return `${end} 截止`;
+    }
+
+    // ============== App ==============
+    function App() {
+      const [todos, setTodos] = useState(loadTodos);
+      const [filter, setFilter] = useState('all');
+      const [showTime, setShowTime] = useState(false);
+      const inputRef = useRef(null);
+      const startTimeRef = useRef(null);
+      const endTimeRef = useRef(null);
+
+      useEffect(() => { saveTodos(todos); }, [todos]);
+
+      // ---- 添加 ----
+      const addTodo = useCallback(() => {
+        const text = inputRef.current.value.trim();
+        if (!text) return;
+        const startTime = showTime ? (startTimeRef.current?.value || '') : '';
+        const endTime   = showTime ? (endTimeRef.current?.value || '')   : '';
+        const newTodo = {
+          id: Date.now(),
+          text,
+          done: false,
+          startTime,
+          endTime,
+          createdAt: new Date().toLocaleString('zh-CN'),
+        };
+        setTodos(prev => [newTodo, ...prev]);
+        inputRef.current.value = '';
+        if (startTimeRef.current) startTimeRef.current.value = '';
+        if (endTimeRef.current)   endTimeRef.current.value   = '';
+        if (showTime && startTimeRef.current) startTimeRef.current.focus();
+        else inputRef.current.focus();
+      }, [showTime]);
+
+      // ---- 切换完成 ----
+      const toggleTodo = useCallback((id) => {
+        setTodos(prev => prev.map(t => t.id === id ? { ...t, done: !t.done } : t));
+      }, []);
+
+      // ---- 删除 ----
+      const deleteTodo = useCallback((id, e) => {
+        e.stopPropagation();
+        setTodos(prev => prev.filter(t => t.id !== id));
+      }, []);
+
+      // ---- 清空已完成 ----
+      const clearDone = useCallback(() => {
+        setTodos(prev => prev.filter(t => !t.done));
+      }, []);
+
+      // ---- 键盘 ----
+      const handleKeyDown = useCallback((e) => {
+        if (e.key === 'Enter') addTodo();
+      }, [addTodo]);
+
+      // ---- 筛选 ----
+      const filteredTodos = todos.filter(t => {
+        if (filter === 'active') return !t.done;
+        if (filter === 'done')  return t.done;
+        return true;
+      });
+      const activeCount = todos.filter(t => !t.done).length;
+      const doneCount   = todos.filter(t => t.done).length;
+
+      // ============== UI ==============
+      return (
+        <div className="bg-white/95 backdrop-blur rounded-3xl shadow-2xl p-6 sm:p-8">
+          {/* 标题 */}
+          <h1 className="text-3xl font-bold text-center text-gray-800 mb-1">
+            ✅ 待办事项
+          </h1>
+          <p className="text-center text-gray-400 text-sm mb-6">
+            {activeCount === 0 ? '🎉 全部搞定！' : `还有 ${activeCount} 件事没做`}
+          </p>
+
+          {/* 输入区 */}
+          <div className="mb-6 space-y-2">
+            {/* 文字 + 添加按钮 */}
+            <div className="flex gap-2">
+              <input
+                ref={inputRef}
+                type="text"
+                placeholder="写点什么要做的事..."
+                onKeyDown={handleKeyDown}
+                className="flex-1 px-4 py-3 rounded-xl border-2 border-gray-200
+                           focus:border-purple-400 focus:outline-none
+                           text-gray-700 placeholder-gray-300
+                           transition-colors text-base"
+              />
+              <button
+                onClick={addTodo}
+                className="ripple px-5 py-3 bg-purple-600 hover:bg-purple-700
+                           text-white font-semibold rounded-xl
+                           transition-colors whitespace-nowrap text-base"
+              >
+                ➕ 添加
+              </button>
+            </div>
+
+            {/* 时间段开关 + 时间选择 */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={() => setShowTime(s => !s)}
+                className={`ripple text-xs px-3 py-1 rounded-full border transition-all
+                  ${showTime
+                    ? 'bg-purple-100 text-purple-600 border-purple-300'
+                    : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-gray-300'
+                  }`}
+              >
+                🕐 {showTime ? '不设时间' : '设置时间段'}
+              </button>
+
+              {showTime && (
+                <div className="flex items-center gap-1.5 text-sm">
+                  <input
+                    ref={startTimeRef}
+                    type="time"
+                    onKeyDown={handleKeyDown}
+                    className="px-2 py-1.5 rounded-lg border-2 border-gray-200
+                               focus:border-purple-400 focus:outline-none
+                               text-gray-600 text-xs transition-colors"
+                  />
+                  <span className="text-gray-400 text-xs">至</span>
+                  <input
+                    ref={endTimeRef}
+                    type="time"
+                    onKeyDown={handleKeyDown}
+                    className="px-2 py-1.5 rounded-lg border-2 border-gray-200
+                               focus:border-purple-400 focus:outline-none
+                               text-gray-600 text-xs transition-colors"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 筛选标签 */}
+          <div className="flex gap-2 mb-4">
+            {[
+              { key: 'all',    label: `全部 (${todos.length})` },
+              { key: 'active', label: `进行中 (${activeCount})` },
+              { key: 'done',   label: `已完成 (${doneCount})` },
+            ].map(tab => (
+              <button
+                key={tab.key}
+                onClick={() => setFilter(tab.key)}
+                className={`ripple px-4 py-1.5 rounded-full text-sm font-medium
+                           transition-all border-2
+                           ${filter === tab.key
+                             ? 'bg-purple-600 text-white border-purple-600'
+                             : 'bg-white text-gray-500 border-gray-200 hover:border-purple-300'
+                           }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 列表 */}
+          <div className="space-y-2 min-h-[200px]">
+            {filteredTodos.length === 0 && (
+              <div className="text-center text-gray-300 py-12 text-lg">
+                {filter === 'done'   ? '还没有完成任何事 😴' :
+                 filter === 'active' ? '没有进行中的事 👌' :
+                 '还没有添加任何事，快去写一条吧 ✍️'}
+              </div>
+            )}
+
+            {filteredTodos.map((todo, idx) => {
+              const timeLabel = formatTimeRange(todo.startTime, todo.endTime);
+              return (
+                <div
+                  key={todo.id}
+                  className={`slide-in flex items-center gap-3 px-4 py-3
+                             rounded-xl border-2 border-gray-100
+                             hover:border-purple-200 transition-all
+                             group cursor-pointer
+                             ${todo.done ? 'bg-gray-50/80' : 'bg-white'}`}
+                  style={{ animationDelay: `${idx * 0.04}s` }}
+                  onClick={() => toggleTodo(todo.id)}
+                >
+                  {/* 复选框 */}
+                  <input
+                    type="checkbox"
+                    checked={todo.done}
+                    onChange={() => toggleTodo(todo.id)}
+                    onClick={e => e.stopPropagation()}
+                    className="todo-checkbox shrink-0"
+                  />
+
+                  {/* 文字 + 时间段 */}
+                  <div className="flex-1 min-w-0">
+                    <span className={`block text-base select-none truncate
+                      ${todo.done
+                        ? 'line-through text-gray-300'
+                        : 'text-gray-700 font-medium'
+                      }`}
+                    >
+                      {todo.text}
+                    </span>
+                    {timeLabel && (
+                      <span className={`inline-block mt-0.5 text-xs px-2 py-0.5 rounded-full
+                        ${todo.done
+                          ? 'bg-gray-100 text-gray-300'
+                          : 'bg-purple-50 text-purple-500 font-medium'
+                        }`}
+                      >
+                        🕐 {timeLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* 创建时间 */}
+                  <span className="text-xs text-gray-300 hidden sm:block shrink-0">
+                    {todo.createdAt}
+                  </span>
+
+                  {/* 删除按钮 */}
+                  <button
+                    onClick={(e) => deleteTodo(todo.id, e)}
+                    className="ripple shrink-0 px-2 py-1 text-gray-300
+                             hover:text-red-400 hover:bg-red-50
+                             rounded-lg transition-all
+                             opacity-0 group-hover:opacity-100
+                             text-lg leading-none"
+                    title="删除"
+                  >
+                    🗑️
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 底部操作栏 */}
+          {doneCount > 0 && (
+            <div className="mt-6 pt-4 border-t border-gray-100 flex justify-end">
+              <button
+                onClick={clearDone}
+                className="ripple text-sm text-gray-400 hover:text-red-400
+                         hover:bg-red-50 px-3 py-1.5 rounded-lg transition-colors"
+              >
+                🧹 清空已完成 ({doneCount})
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
